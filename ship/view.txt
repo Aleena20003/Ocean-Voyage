@@ -1,0 +1,116 @@
+<?php
+// File: ship/view_passengers.php
+require_once '../includes/db.php';
+
+if (!isset($_SESSION['operator_id'])) {
+    header("Location: login.php");
+    exit();
+}
+
+$operator_id = $_SESSION['operator_id'];
+$message = '';
+
+// Handle Check-in / Check-out Status Updates
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_status'])) {
+    $booking_id = $_POST['booking_id'];
+    $new_status = $_POST['check_in_status'];
+
+    $update_stmt = $conn->prepare("UPDATE bookings SET check_in_status = :status WHERE booking_id = :bid");
+    if ($update_stmt->execute(['status' => $new_status, 'bid' => $booking_id])) {
+        $message = "Passenger status updated to " . $new_status . " successfully.";
+    }
+}
+
+// Fetch passenger details
+$stmt = $conn->prepare("
+    SELECT b.booking_id, b.cabin_type, b.number_of_passengers, b.booking_date, b.check_in_status,
+           u.name AS passenger_name, u.email, u.phone, 
+           s.ship_name, s.departure_date 
+    FROM bookings b 
+    JOIN users u ON b.user_id = u.user_id 
+    JOIN ships s ON b.ship_id = s.ship_id 
+    WHERE s.operator_id = :op_id 
+    ORDER BY s.departure_date ASC, b.booking_date DESC
+");
+$stmt->execute(['op_id' => $operator_id]);
+$passengers = $stmt->fetchAll(PDO::FETCH_ASSOC);
+?>
+
+<?php include '../includes/header.php'; ?>
+
+<div class="row mt-4">
+    <div class="col-md-3">
+        <div class="list-group shadow-sm">
+            <a href="dashboard.php" class="list-group-item list-group-item-action">Dashboard</a>
+            <a href="add_ship.php" class="list-group-item list-group-item-action">Add New Ship</a>
+            <a href="manage_ships.php" class="list-group-item list-group-item-action">Manage Ships</a>
+            <a href="view_passengers.php" class="list-group-item list-group-item-action active bg-secondary border-secondary">View Passengers</a>
+            <a href="manage_lost_items.php" class="list-group-item list-group-item-action">Lost & Found</a>
+            <a href="logout.php" class="list-group-item list-group-item-action text-danger">Logout</a>
+        </div>
+    </div>
+    
+    <div class="col-md-9">
+        <h2>Passenger Manifest & Check-In</h2>
+        <hr>
+        
+        <?php if($message): ?> <div class="alert alert-success"><?php echo $message; ?></div> <?php endif; ?>
+
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped shadow-sm" style="font-size: 0.9em;">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Booking ID</th>
+                        <th>Passenger Info</th>
+                        <th>Ship Details</th>
+                        <th>Tickets</th>
+                        <th>Boarding Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if(count($passengers) > 0): ?>
+                        <?php foreach($passengers as $p): ?>
+                            <tr>
+                                <td>#<?php echo $p['booking_id']; ?></td>
+                                <td>
+                                    <strong><?php echo htmlspecialchars($p['passenger_name']); ?></strong><br>
+                                    <small><?php echo htmlspecialchars($p['phone']); ?></small>
+                                </td>
+                                <td>
+                                    <?php echo htmlspecialchars($p['ship_name']); ?><br>
+                                    <small><?php echo date('d M Y', strtotime($p['departure_date'])); ?></small>
+                                </td>
+                                <td><?php echo $p['number_of_passengers']; ?> (<?php echo htmlspecialchars($p['cabin_type']); ?>)</td>
+                                <td>
+                                    <?php 
+                                        if($p['check_in_status'] == 'Pending') echo '<span class="badge bg-warning text-dark">Pending</span>';
+                                        elseif($p['check_in_status'] == 'Checked-in') echo '<span class="badge bg-success">Checked-in</span>';
+                                        else echo '<span class="badge bg-secondary">Checked-out</span>';
+                                    ?>
+                                </td>
+                                <td>
+                                    <form method="POST" action="" class="d-flex">
+                                        <input type="hidden" name="booking_id" value="<?php echo $p['booking_id']; ?>">
+                                        <select name="check_in_status" class="form-select form-select-sm me-2" required>
+                                            <option value="Pending" <?php echo $p['check_in_status'] == 'Pending' ? 'selected' : ''; ?>>Pending</option>
+                                            <option value="Checked-in" <?php echo $p['check_in_status'] == 'Checked-in' ? 'selected' : ''; ?>>Check In</option>
+                                            <option value="Checked-out" <?php echo $p['check_in_status'] == 'Checked-out' ? 'selected' : ''; ?>>Check Out</option>
+                                        </select>
+                                        <button type="submit" name="update_status" class="btn btn-sm btn-secondary">Save</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php else: ?>
+                        <tr>
+                            <td colspan="6" class="text-center">No passengers found.</td>
+                        </tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<?php include '../includes/footer.php'; ?>
